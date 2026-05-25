@@ -19,12 +19,12 @@ cd todo-app
 
 ### 3. ตั้งค่า Database (รันครั้งเดียว)
 ```bash
-docker run -d \
-  --name todo-postgres \
-  -e POSTGRES_DB=tododb \
-  -e POSTGRES_USER=todouser \
-  -e POSTGRES_PASSWORD=todopass123 \
-  -p 5432:5432 \
+docker run -d `
+  --name todo-postgres `
+  -e POSTGRES_DB=tododb `
+  -e POSTGRES_USER=todouser `
+  -e POSTGRES_PASSWORD=todopass123 `
+  -p 5432:5432 `
   postgres:16-alpine
 ```
 
