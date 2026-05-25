@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DevOps Todo App</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", sans-serif; background: #f0f4f8; display: flex; justify-content: center; padding: 2rem; }
+    .container { background: white; border-radius: 12px; padding: 2rem; width: 100%; max-width: 600px; box-shadow: 0 2px 16px rgba(0,0,0,.08); height: fit-content; }
+    h1 { font-size: 1.5rem; margin-bottom: 1.5rem; color: #1a1a2e; }
+    .add-form { display: flex; gap: .5rem; margin-bottom: 1.5rem; }
+    .add-form input { flex: 1; padding: .6rem 1rem; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; }
+    .add-form button { padding: .6rem 1.2rem; background: #2E75B6; color: white; border: none; border-radius: 8px; cursor: pointer; font-size: 1rem; }
+    .add-form button:hover { background: #1a5a99; }
+    .todo-item { display: flex; align-items: center; gap: .75rem; padding: .75rem; border-bottom: 1px solid #eee; }
+    .todo-item:last-child { border-bottom: none; }
+    .todo-item input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
+    .todo-title { flex: 1; font-size: 1rem; }
+    .todo-title.done { text-decoration: line-through; color: #999; }
+    .edit-input { flex: 1; min-width: 0; padding: .45rem .65rem; border: 1px solid #b8c2cc; border-radius: 6px; font-size: 1rem; }
+    .todo-actions { display: flex; gap: .4rem; }
+    .edit-btn, .modal-btn, .save-btn, .cancel-btn, .delete-btn { color: white; border: none; border-radius: 6px; padding: .3rem .7rem; cursor: pointer; font-size: .85rem; white-space: nowrap; }
+    .edit-btn { background: #38a169; }
+    .edit-btn:hover { background: #2f855a; }
+    .modal-btn { background: #805ad5; }
+    .modal-btn:hover { background: #6b46c1; }
+    .save-btn { background: #2E75B6; }
+    .save-btn:hover { background: #1a5a99; }
+    .cancel-btn { background: #718096; }
+    .cancel-btn:hover { background: #4a5568; }
+    .delete-btn { background: #e53e3e; }
+    .delete-btn:hover { background: #c0392b; }
+    .modal-backdrop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, .45); padding: 1rem; }
+    .modal-backdrop.open { display: flex; }
+    .modal { width: 100%; max-width: 420px; background: white; border-radius: 10px; padding: 1.5rem; box-shadow: 0 20px 45px rgba(15, 23, 42, .25); }
+    .modal h2 { color: #1a1a2e; font-size: 1.15rem; margin-bottom: 1rem; }
+    .modal input { width: 100%; padding: .65rem .8rem; border: 1px solid #b8c2cc; border-radius: 8px; font-size: 1rem; margin-bottom: 1rem; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: .5rem; }
+    @media (max-width: 560px) {
+      body { padding: 1rem; }
+      .container { padding: 1.25rem; }
+      .todo-item { align-items: flex-start; flex-wrap: wrap; }
+      .todo-actions { width: 100%; justify-content: flex-end; }
+      .edit-input { flex-basis: calc(100% - 34px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📋 DevOps Todo List</h1>
+    <div class="add-form">
+      <input type="text" id="new-todo" placeholder="พิมพ์งานใหม่แล้วกด Enter" />
+      <button onclick="addTodo()">เพิ่ม</button>
+    </div>
+    <div id="todo-list">กำลังโหลด...</div>
+  </div>
+
+  <div class="modal-backdrop" id="edit-modal" onclick="handleModalBackdrop(event)">
+    <div class="modal">
+      <h2>แก้ไขงาน</h2>
+      <input type="text" id="modal-title" placeholder="ชื่องาน" />
+      <div class="modal-actions">
+        <button class="cancel-btn" onclick="closeEditModal()">ยกเลิก</button>
+        <button class="save-btn" onclick="saveModalEdit()">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = 'http://localhost:3001/api';
+    let currentTodos = [];
+    let inlineEditId = null;
+    let modalEditId = null;
+
+    async function fetchTodos() {
+      const res = await fetch(`${API}/todos`);
+      const data = await res.json();
+      currentTodos = data;
+      renderTodos(data);
+    }
+
+    function renderTodos(todos) {
+      const list = document.getElementById('todo-list');
+      if (todos.length === 0) { list.innerHTML = '<p style="color:#999">ยังไม่มีงาน</p>'; return; }
+      list.innerHTML = todos.map(t => {
+        const isEditing = inlineEditId === t.id;
+        return `
+          <div class="todo-item">
+            <input type="checkbox" ${t.completed ? 'checked' : ''} onchange="toggleTodo(${t.id})" ${isEditing ? 'disabled' : ''} />
+            ${isEditing
+              ? `<input class="edit-input" id="inline-edit-${t.id}" type="text" value="${escapeHtml(t.title)}" onkeydown="handleInlineKey(event, ${t.id})" />`
+              : `<span class="todo-title ${t.completed ? 'done' : ''}">${escapeHtml(t.title)}</span>`}
+            <div class="todo-actions">
+              ${isEditing
+                ? `
+                  <button class="save-btn" onclick="saveInlineEdit(${t.id})">บันทึก</button>
+                  <button class="cancel-btn" onclick="cancelInlineEdit()">ยกเลิก</button>
+                `
+                : `
+                  <button class="edit-btn" onclick="startInlineEdit(${t.id})">Inline</button>
+                  <button class="modal-btn" onclick="openEditModal(${t.id})">Modal</button>
+                  <button class="delete-btn" onclick="deleteTodo(${t.id})">ลบ</button>
+                `}
+            </div>
+          </div>`;
+      }).join('');
+
+      if (inlineEditId) {
+        const input = document.getElementById(`inline-edit-${inlineEditId}`);
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      }
+    }
+
+    async function addTodo() {
+      const input = document.getElementById('new-todo');
+      const title = input.value.trim();
+      if (!title) return;
+      await fetch(`${API}/todos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title })
+      });
+      input.value = '';
+      fetchTodos();
+    }
+
+    async function toggleTodo(id) {
+      await fetch(`${API}/todos/${id}`, { method: 'PATCH' });
+      fetchTodos();
+    }
+
+    function startInlineEdit(id) {
+      inlineEditId = id;
+      renderTodos(currentTodos);
+    }
+
+    function cancelInlineEdit() {
+      inlineEditId = null;
+      renderTodos(currentTodos);
+    }
+
+    async function saveInlineEdit(id) {
+      const input = document.getElementById(`inline-edit-${id}`);
+      if (!input) return;
+      const updated = await updateTodoTitle(id, input.value);
+      if (!updated) return;
+      inlineEditId = null;
+      fetchTodos();
+    }
+
+    function handleInlineKey(event, id) {
+      if (event.key === 'Enter') saveInlineEdit(id);
+      if (event.key === 'Escape') cancelInlineEdit();
+    }
+
+    function openEditModal(id) {
+      const todo = currentTodos.find(t => t.id === id);
+      if (!todo) return;
+      modalEditId = id;
+      const modal = document.getElementById('edit-modal');
+      const input = document.getElementById('modal-title');
+      input.value = todo.title;
+      modal.classList.add('open');
+      input.focus();
+      input.select();
+    }
+
+    function closeEditModal() {
+      modalEditId = null;
+      document.getElementById('edit-modal').classList.remove('open');
+    }
+
+    function handleModalBackdrop(event) {
+      if (event.target.id === 'edit-modal') closeEditModal();
+    }
+
+    async function saveModalEdit() {
+      if (!modalEditId) return;
+      const input = document.getElementById('modal-title');
+      const updated = await updateTodoTitle(modalEditId, input.value);
+      if (!updated) return;
+      closeEditModal();
+      fetchTodos();
+    }
+
+    async function updateTodoTitle(id, title) {
+      const trimmedTitle = title.trim();
+      if (!trimmedTitle) {
+        alert('กรุณากรอกชื่องาน');
+        return false;
+      }
+
+      await fetch(`${API}/todos/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: trimmedTitle })
+      });
+      return true;
+    }
+
+    async function deleteTodo(id) {
+      if (!confirm('ลบงานนี้?')) return;
+      await fetch(`${API}/todos/${id}`, { method: 'DELETE' });
+      fetchTodos();
+    }
+
+    function escapeHtml(text) {
+      return String(text)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    document.getElementById('new-todo').addEventListener('keydown', e => { if (e.key === 'Enter') addTodo(); });
+    document.getElementById('modal-title').addEventListener('keydown', e => {
+      if (e.key === 'Enter') saveModalEdit();
+      if (e.key === 'Escape') closeEditModal();
+    });
+    fetchTodos();
+  </script>
+</body>
+</html>
